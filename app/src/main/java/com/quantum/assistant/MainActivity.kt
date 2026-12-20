@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import java.util.Locale
@@ -27,15 +28,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var onRecognized: ((String) -> Unit)? = null
+    private var pendingMicAction: (() -> Unit)? = null
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecognition() else onRecognized?.invoke("Нужно разрешение на микрофон.")
+        if (granted) {
+            val action = pendingMicAction
+            pendingMicAction = null
+            action?.invoke() ?: startRecognition()
+        } else {
+            pendingMicAction = null
+            onRecognized?.invoke("Нужно разрешение на микрофон.")
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand) }
+        setContent {
+            QuantumScreen(
+                listen = ::listen,
+                speak = ::speak,
+                execute = ::handleCommand,
+                startAlwaysOn = ::startWakeService,
+                stopAlwaysOn = ::stopWakeService,
+                initialApiKey = loadApiKey(),
+                saveApiKey = ::saveApiKey
+            )
+        }
     }
 
     override fun onInit(status: Int) {
@@ -50,6 +70,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         onRecognized = callback
         if (speechRecognizer == null) { callback("На устройстве нет службы распознавания речи."); return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingMicAction = { startRecognition() }
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
@@ -78,6 +99,27 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Слушаю команду QUANTUM")
         }
         recognizer.startListening(intent)
+    }
+
+    private fun startWakeService() {
+        val start = {
+            ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingMicAction = start
+            permission.launch(Manifest.permission.RECORD_AUDIO)
+        } else start()
+    }
+
+    private fun stopWakeService() {
+        stopService(Intent(this, WakeWordService::class.java))
+    }
+
+    private fun loadApiKey(): String =
+        getSharedPreferences("quantum", MODE_PRIVATE).getString("openai_api_key", "").orEmpty()
+
+    private fun saveApiKey(key: String) {
+        getSharedPreferences("quantum", MODE_PRIVATE).edit().putString("openai_api_key", key.trim()).apply()
     }
 
     private fun handleCommand(raw: String): String {
@@ -137,21 +179,57 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 private fun QuantumScreen(
     listen: ((String) -> Unit) -> Unit,
     speak: (String) -> Unit,
-    execute: (String) -> String
+    execute: (String) -> String,
+    startAlwaysOn: () -> Unit,
+    stopAlwaysOn: () -> Unit,
+    initialApiKey: String,
+    saveApiKey: (String) -> Unit
 ) {
     var heard by remember { mutableStateOf("Нажми кнопку и произнеси команду.") }
     var response by remember { mutableStateOf("Я готов к работе.") }
     var listening by remember { mutableStateOf(false) }
+    var apiKey by remember { mutableStateOf(initialApiKey) }
+    var alwaysOn by remember { mutableStateOf(false) }
+
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text("QUANTUM", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                Text("Голосовой помощник · v0.1", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(40.dp))
+                Text("AI-помощник · 2.0", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(24.dp))
+                Button(onClick = {
+                    if (alwaysOn) {
+                        stopAlwaysOn()
+                        alwaysOn = false
+                    } else {
+                        startAlwaysOn()
+                        alwaysOn = true
+                    }
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (alwaysOn) "ОТКЛЮЧИТЬ АКТИВАЦИЮ" else "ВКЛЮЧИТЬ «КВАНТУМ»")
+                }
+                Text(
+                    if (alwaysOn) "Фоновая активация включена. Скажи: «Квантум»." else "Для активации в фоне включи режим ожидания.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    label = { Text("OpenAI API-ключ") },
+                    placeholder = { Text("sk-…") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = { saveApiKey(apiKey); response = "API-ключ сохранён на устройстве." }) {
+                    Text("СОХРАНИТЬ КЛЮЧ")
+                }
+                Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = {
                         listening = true
@@ -163,18 +241,21 @@ private fun QuantumScreen(
                         }
                     },
                     enabled = !listening,
-                    modifier = Modifier.size(190.dp)
+                    modifier = Modifier.size(160.dp)
                 ) {
                     Text(if (listening) "СЛУШАЮ…" else "ГОВОРИТЬ", style = MaterialTheme.typography.titleLarge)
                 }
-                Spacer(Modifier.height(32.dp))
+                Spacer(Modifier.height(24.dp))
                 Text("Распознано", style = MaterialTheme.typography.titleMedium)
                 Text(heard, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Text("QUANTUM", style = MaterialTheme.typography.titleMedium)
                 Text(response, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(28.dp))
-                Text("Примеры: «Открой YouTube», «Погода завтра», «Найди новости ИИ», «Настройки».", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "Важно: фоновое распознавание требует постоянной системной службы и уведомления. Android показывает системный индикатор использования микрофона. Для AI-ответов нужен отдельный API-ключ; подписка ChatGPT его не включает.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
     }
