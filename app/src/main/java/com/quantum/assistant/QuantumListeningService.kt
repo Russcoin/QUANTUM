@@ -44,9 +44,9 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) tts?.language = Locale.getDefault()
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) { speaking = true }
-                override fun onDone(id: String?) { speaking = false; scheduleRestart() }
+                override fun onDone(id: String?) { speaking = false; stopSelf() }
                 @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { speaking = false; scheduleRestart() }
+                override fun onError(id: String?) { speaking = false; stopSelf() }
             })
         }
     }
