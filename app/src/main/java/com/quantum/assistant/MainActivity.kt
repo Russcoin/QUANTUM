@@ -169,6 +169,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
                 command.contains("какое сегодня число") || command == "дата" ->
                     "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("закрой ютуб") || command.contains("закрыть ютуб") ||
+                    command.contains("выйди из ютуб") || command.contains("сверни ютуб") ||
+                    command.contains("закрой youtube") || command.contains("сверни youtube") ||
+                    command.contains("закрой приложение") || command.contains("на главный экран") ->
+                    goHome("Сворачиваю приложение и возвращаюсь на главный экран.")
                 command.contains("youtube") || command.contains("ютуб") ->
                     launchPackage("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
                 command.contains("погода") -> {
@@ -235,6 +240,11 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun launchPackage(packageName: String, fallbackUrl: String, message: String): String {
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         if (launch != null) startActivity(launch) else openUrl(fallbackUrl)
+        return message
+    }
+
+    private fun goHome(message: String): String {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
         return message
     }
 
