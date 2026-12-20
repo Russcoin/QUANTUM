@@ -129,34 +129,78 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun executeCommand(command: String) {
-        try {
-            val answer = when {
-                command in listOf("привет", "здравствуй", "доброе утро", "добрый день", "добрый вечер") -> "Привет. Я QUANTUM. Чем помочь?"
-                command.contains("помощь") || command == "что ты умеешь" -> "Я умею открывать приложения, искать информацию, сообщать время и дату, открывать набор номера и сообщения."
-                command.contains("который час") || command == "время" -> "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
-                command.contains("какое сегодня число") || command == "дата" -> "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
-                command.contains("ютуб") || command.contains("youtube") -> launch("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
-                command.contains("карт") || command.contains("маршрут") -> launch("com.google.android.apps.maps", "https://www.google.com/maps", "Открываю карты.")
-                command.contains("браузер") || command.contains("интернет") -> launch("com.android.chrome", "https://www.google.com", "Открываю браузер.")
-                command.contains("камер") -> { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю камеру." }
-                command.contains("настройк") -> { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю настройки." }
-                command.contains("музык") || command.contains("плеер") -> { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю музыкальное приложение." }
-                command.startsWith("найди ") || command.startsWith("поиск ") || command.startsWith("ищи ") -> {
-                    val query = command.substringAfter(' ').trim()
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val answer = try {
+            when {
+                command in listOf("привет", "здравствуй", "доброе утро", "добрый день", "добрый вечер") ->
+                    "Привет. Я QUANTUM. Чем помочь?"
+                command.contains("помощь") || command == "что ты умеешь" ->
+                    "Я открываю приложения, ищу информацию, сообщаю время и дату, открываю набор номера и сообщения."
+                command.contains("который час") || command == "время" ->
+                    "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
+                command.contains("какое сегодня число") || command == "дата" ->
+                    "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("ютуб") || command.contains("youtube") ->
+                    launch("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
+                command.contains("карт") || command.contains("маршрут") ->
+                    launch("com.google.android.apps.maps", "https://www.google.com/maps", "Открываю карты.")
+                command.contains("браузер") || command.contains("интернет") ->
+                    launch("com.android.chrome", "https://www.google.com", "Открываю браузер.")
+                command.contains("камер") -> {
+                    startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Открываю камеру."
+                }
+                command.contains("настройк") -> {
+                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Открываю настройки."
+                }
+                command.contains("музык") || command.contains("плеер") -> {
+                    startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Открываю музыкальное приложение."
                 }
                 command.contains("погода") -> {
-                    val q = if (command.contains("завтра")) "погода завтра" else "погода сейчас"
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    openSearch(if (command.contains("завтра")) "погода завтра" else "погода сейчас")
+                    "Ищу прогноз погоды."
                 }
-                else -> updateNotification("Команда не распознана: $command")
+                command.startsWith("найди ") || command.startsWith("найти ") || command.startsWith("поиск ") || command.startsWith("ищи ") -> {
+                    val query = command.substringAfter(' ').trim()
+                    if (query.isBlank()) "Что именно найти?" else {
+                        openSearch(query)
+                        "Ищу: " + query
+                    }
+                }
+                command.startsWith("позвони ") || command.startsWith("набери ") || command.startsWith("номер ") -> {
+                    val number = command.substringAfter(' ').filter { it.isDigit() || it == '+' }
+                    if (number.isBlank()) "Назови номер телефона."
+                    else {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        "Открываю набор номера. Проверь номер и подтверди звонок."
+                    }
+                }
+                command.startsWith("сообщение ") || command.startsWith("смс ") -> {
+                    val parts = command.split(" ", limit = 3)
+                    if (parts.size < 3) "Скажи: сообщение, номер, текст."
+                    else {
+                        val number = parts[1].filter { it.isDigit() || it == '+' }
+                        if (number.isBlank()) "Не распознал номер."
+                        else {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))
+                                .putExtra("sms_body", parts[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            "Открываю сообщение. Проверь текст и отправь вручную."
+                        }
+                    }
+                }
+                else -> {
+                    openSearch(command)
+                    "Не знаю эту команду напрямую. Ищу информацию в интернете."
+                }
             }
         } catch (_: Exception) {
-            updateNotification("Android не разрешил открыть приложение из фона. Вызови QUANTUM как помощника.")
+            "Не удалось выполнить команду. Проверь, установлено ли приложение."
         }
+        respond(answer)
     }
 
-    private fun launch(packageName: String, url: String) {
+    private fun launch(packageName: String, url: String, message: String): String {
         val app = packageManager.getLaunchIntentForPackage(packageName)
         val intent = (app ?: Intent(Intent.ACTION_VIEW, Uri.parse(url))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
@@ -164,7 +208,8 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun openSearch(query: String) {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun respond(message: String) {
