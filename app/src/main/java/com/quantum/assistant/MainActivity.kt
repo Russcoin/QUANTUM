@@ -282,7 +282,7 @@ private fun QuantumScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("QUANTUM", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = QuantumBlue, letterSpacing = 4.sp)
-                Text("PERSONAL AI ASSISTANT  ·  v2.2", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Text("PERSONAL AI ASSISTANT  ·  v2.3.1", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(28.dp))
                 Box(
                     Modifier.size(178.dp).background(Color(0xFF102B40), CircleShape),
