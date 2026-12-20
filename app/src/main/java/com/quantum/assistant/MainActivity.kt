@@ -102,8 +102,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun startWakeService() {
-        val start = {
+        val start: () -> Unit = {
             ContextCompat.startForegroundService(this, Intent(this, WakeWordService::class.java))
+            Unit
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingMicAction = start
