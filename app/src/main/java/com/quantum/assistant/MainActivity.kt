@@ -162,7 +162,7 @@ private fun QuantumScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text("QUANTUM", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                Text("AI-помощник · 2.0", style = MaterialTheme.typography.bodyMedium)
+                Text("AI-помощник · 3.0", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = {
                     if (alwaysOn) {
