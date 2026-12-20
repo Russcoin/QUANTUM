@@ -5,41 +5,61 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
+import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.RecognitionListener
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+
+private val QuantumBlue = Color(0xFF63D6FF)
+private val Panel = Color(0xFF172435)
 
 class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var onRecognized: ((String) -> Unit)? = null
+
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecognition() else onRecognized?.invoke("Нужно разрешение на микрофон.")
+        if (granted) startRecognition() else onRecognized?.invoke("Для голосового ввода нужно разрешение на микрофон.")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
-        if (SpeechRecognizer.isRecognitionAvailable(this)) speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+        }
         setContent { QuantumScreen(::listen, ::speak, ::handleCommand) }
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+        if (status == TextToSpeech.SUCCESS) {
+            val result = tts?.setLanguage(Locale("ru", "RU"))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.language = Locale.getDefault()
+            }
+        }
     }
 
     private fun speak(text: String) {
@@ -48,7 +68,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     private fun listen(callback: (String) -> Unit) {
         onRecognized = callback
-        if (speechRecognizer == null) { callback("На устройстве нет службы распознавания речи."); return }
+        if (speechRecognizer == null) {
+            callback("На устройстве не найдена служба распознавания речи.")
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permission.launch(Manifest.permission.RECORD_AUDIO)
             return
@@ -64,7 +87,9 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
-            override fun onError(error: Int) { onRecognized?.invoke("Не удалось распознать речь. Попробуй ещё раз.") }
+            override fun onError(error: Int) {
+                onRecognized?.invoke("Не удалось распознать речь. Попробуй ещё раз.")
+            }
             override fun onResults(results: Bundle?) {
                 val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 onRecognized?.invoke(phrase ?: "Не расслышал команду.")
@@ -75,7 +100,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Слушаю команду QUANTUM")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "QUANTUM слушает")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         }
         recognizer.startListening(intent)
     }
@@ -84,42 +110,81 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val command = raw.lowercase(Locale("ru", "RU")).trim()
         return try {
             when {
-                command.contains("youtube") || command.contains("ютуб") -> {
-                    openUrl("https://www.youtube.com"); "Открываю YouTube."
-                }
+                command in listOf("привет", "здравствуй", "доброе утро", "добрый день", "добрый вечер") ->
+                    "Привет. Я QUANTUM. Чем могу помочь?"
+                command.contains("помощь") || command == "что ты умеешь" ->
+                    "Я умею открывать YouTube, браузер, карты, камеру, музыку и настройки, искать информацию и погоду, а также открывать набор номера и сообщения."
+                command.contains("который час") || command == "время" ->
+                    "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
+                command.contains("какое сегодня число") || command == "дата" ->
+                    "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("youtube") || command.contains("ютуб") ->
+                    launchPackage("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
                 command.contains("погода") -> {
-                    openUrl("https://www.google.com/search?q=" + Uri.encode("погода завтра")); "Ищу прогноз погоды."
+                    val query = if (command.contains("завтра")) "погода завтра" else "погода сейчас"
+                    openUrl("https://www.google.com/search?q=" + Uri.encode(query))
+                    "Ищу прогноз погоды."
                 }
                 command.contains("настройки") -> {
-                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)); "Открываю настройки."
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                    "Открываю настройки телефона."
                 }
-                command.startsWith("найди ") || command.startsWith("найти ") || command.startsWith("поиск ") -> {
-                    val q = command.removePrefix("найди ").removePrefix("найти ").removePrefix("поиск ")
-                    openUrl("https://www.google.com/search?q=" + Uri.encode(q)); "Ищу: $q"
+                command.contains("карты") || command.contains("маршрут") ->
+                    launchPackage("com.google.android.apps.maps", "https://www.google.com/maps", "Открываю карты.")
+                command.contains("камер") -> {
+                    startActivity(Intent(MediaStore.ACTION_IMAGE_CAPTURE))
+                    "Открываю камеру."
                 }
-                command.startsWith("позвони ") || command.startsWith("набери ") -> {
-                    val number = command.substringAfter(" ").filter { it.isDigit() || it == '+' }
-                    if (number.isBlank()) "Назови номер телефона." else {
+                command.contains("музык") || command.contains("плеер") -> {
+                    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC)
+                    startActivity(intent)
+                    "Открываю музыкальное приложение."
+                }
+                command.contains("браузер") || command.contains("интернет") ->
+                    launchPackage("com.android.chrome", "https://www.google.com", "Открываю браузер.")
+                command.contains("позвони") || command.startsWith("набери ") || command.startsWith("номер ") -> {
+                    val number = command.substringAfter(" ", "").filter { it.isDigit() || it == '+' }
+                    if (number.isBlank()) "Назови номер телефона после команды «Позвони»."
+                    else {
                         startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
-                        "Открываю набор номера. Подтверди звонок на телефоне."
+                        "Открываю набор номера. Проверь номер и подтверди звонок."
                     }
                 }
                 command.startsWith("сообщение ") || command.startsWith("смс ") -> {
                     val parts = command.split(" ", limit = 3)
-                    if (parts.size < 3) "Скажи: сообщение, номер, текст." else {
+                    if (parts.size < 3) "Скажи: сообщение, номер, текст."
+                    else {
                         val number = parts[1].filter { it.isDigit() || it == '+' }
-                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", parts[2]))
-                        "Открываю сообщения. Проверь текст и отправь вручную."
+                        if (number.isBlank()) "Не распознал номер телефона."
+                        else {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", parts[2]))
+                            "Открываю сообщения. Проверь текст и отправь вручную."
+                        }
+                    }
+                }
+                command.startsWith("найди ") || command.startsWith("найти ") || command.startsWith("поиск ") ||
+                    command.startsWith("ищи ") -> {
+                    val query = raw.substringAfter(" ").trim()
+                    if (query.isBlank()) "Что именно найти?"
+                    else {
+                        openUrl("https://www.google.com/search?q=" + Uri.encode(query))
+                        "Ищу в интернете: $query"
                     }
                 }
                 else -> {
                     openUrl("https://www.google.com/search?q=" + Uri.encode(raw))
-                    "Пока не умею выполнять эту команду напрямую. Ищу информацию в интернете."
+                    "Пока не могу выполнить это действие напрямую. Ищу информацию в интернете."
                 }
             }
         } catch (_: Exception) {
-            "Не удалось выполнить команду. Проверь доступность нужного приложения."
+            "Не удалось открыть нужное приложение. Возможно, оно не установлено."
         }
+    }
+
+    private fun launchPackage(packageName: String, fallbackUrl: String, message: String): String {
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        if (launch != null) startActivity(launch) else openUrl(fallbackUrl)
+        return message
     }
 
     private fun openUrl(url: String) {
@@ -128,6 +193,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         speechRecognizer?.destroy()
+        speechRecognizer = null
         tts?.shutdown()
         super.onDestroy()
     }
@@ -139,43 +205,112 @@ private fun QuantumScreen(
     speak: (String) -> Unit,
     execute: (String) -> String
 ) {
-    var heard by remember { mutableStateOf("Нажми кнопку и произнеси команду.") }
-    var response by remember { mutableStateOf("Я готов к работе.") }
+    var heard by remember { mutableStateOf("Нажми микрофон или введи команду.") }
+    var response by remember { mutableStateOf("Я готов. Слушаю тебя.") }
     var listening by remember { mutableStateOf(false) }
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    var typedCommand by remember { mutableStateOf("") }
+
+    fun runCommand(command: String) {
+        if (command.isBlank()) return
+        heard = command
+        response = execute(command)
+        speak(response)
+        typedCommand = ""
+    }
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = QuantumBlue,
+        secondary = Color(0xFF9CB8D0),
+        background = Color(0xFF09121D),
+        surface = Panel
+    )) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("QUANTUM", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                Text("Голосовой помощник · v0.1", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(40.dp))
-                Button(
-                    onClick = {
-                        listening = true
-                        listen { phrase ->
-                            heard = phrase
-                            listening = false
-                            response = if (phrase.startsWith("Не ") || phrase.startsWith("Нужно ")) phrase else execute(phrase)
-                            speak(response)
-                        }
-                    },
-                    enabled = !listening,
-                    modifier = Modifier.size(190.dp)
-                ) {
-                    Text(if (listening) "СЛУШАЮ…" else "ГОВОРИТЬ", style = MaterialTheme.typography.titleLarge)
-                }
-                Spacer(Modifier.height(32.dp))
-                Text("Распознано", style = MaterialTheme.typography.titleMedium)
-                Text(heard, style = MaterialTheme.typography.bodyLarge)
-                Spacer(Modifier.height(16.dp))
-                Text("QUANTUM", style = MaterialTheme.typography.titleMedium)
-                Text(response, style = MaterialTheme.typography.bodyLarge)
+                Text("QUANTUM", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = QuantumBlue, letterSpacing = 4.sp)
+                Text("PERSONAL AI ASSISTANT  ·  v2.0", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(28.dp))
-                Text("Примеры: «Открой YouTube», «Погода завтра», «Найди новости ИИ», «Настройки».", style = MaterialTheme.typography.bodySmall)
+                Box(
+                    Modifier.size(178.dp).background(Color(0xFF102B40), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Button(
+                        onClick = {
+                            listening = true
+                            listen { phrase ->
+                                heard = phrase
+                                listening = false
+                                if (phrase.startsWith("Не удалось") || phrase.startsWith("Для голосового") || phrase.startsWith("На устройстве")) {
+                                    response = phrase
+                                } else {
+                                    response = execute(phrase)
+                                }
+                                speak(response)
+                            }
+                        },
+                        enabled = !listening,
+                        modifier = Modifier.size(138.dp),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = QuantumBlue, contentColor = Color(0xFF071522))
+                    ) {
+                        Text(if (listening) "СЛУШАЮ…" else "🎙", fontSize = if (listening) 16.sp else 42.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(if (listening) "ГОВОРИ СЕЙЧАС" else "НАЖМИ, ЧТОБЫ ГОВОРИТЬ", color = QuantumBlue, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(24.dp))
+                InfoPanel("ТВОЯ КОМАНДА", heard)
+                Spacer(Modifier.height(10.dp))
+                InfoPanel("ОТВЕТ QUANTUM", response)
+                Spacer(Modifier.height(20.dp))
+                OutlinedTextField(
+                    value = typedCommand,
+                    onValueChange = { typedCommand = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    label = { Text("Напиши команду") },
+                    trailingIcon = {
+                        TextButton(onClick = { runCommand(typedCommand) }) { Text("ОТПРАВИТЬ") }
+                    }
+                )
+                Spacer(Modifier.height(18.dp))
+                Text("БЫСТРЫЕ КОМАНДЫ", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickCommand("YouTube", Modifier.weight(1f)) { runCommand("Открой YouTube") }
+                    QuickCommand("Погода", Modifier.weight(1f)) { runCommand("Погода завтра") }
+                    QuickCommand("Карты", Modifier.weight(1f)) { runCommand("Открой карты") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickCommand("Камера", Modifier.weight(1f)) { runCommand("Открой камеру") }
+                    QuickCommand("Настройки", Modifier.weight(1f)) { runCommand("Открой настройки") }
+                    QuickCommand("Помощь", Modifier.weight(1f)) { runCommand("Помощь") }
+                }
+                Spacer(Modifier.height(22.dp))
+                Text("Микрофон активируется только после нажатия. Звонки и SMS требуют подтверждения на телефоне.", color = Color(0xFF71879B), fontSize = 11.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun InfoPanel(title: String, value: String) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(title, color = QuantumBlue, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(value, color = Color.White, fontSize = 15.sp)
+        }
+    }
+}
+
+@Composable
+private fun QuickCommand(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.height(44.dp), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
+        Text(label, fontSize = 11.sp, maxLines = 1)
     }
 }
