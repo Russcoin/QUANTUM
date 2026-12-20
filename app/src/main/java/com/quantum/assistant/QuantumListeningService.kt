@@ -15,25 +15,49 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.provider.Settings
+import java.text.SimpleDateFormat
+import java.util.Date
 import androidx.core.app.NotificationCompat
 import java.util.Locale
 
-class QuantumListeningService : Service() {
+class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var armedUntil = 0L
     private var restarting = false
+    private var tts: TextToSpeech? = null
+    private var speaking = false
+    private var stoppedByUser = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        tts = TextToSpeech(this, this)
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val result = tts?.setLanguage(Locale("ru", "RU"))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) tts?.language = Locale.getDefault()
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) { speaking = true }
+                override fun onDone(id: String?) { speaking = false; scheduleRestart() }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) { speaking = false; scheduleRestart() }
+            })
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stoppedByUser = true
             stopSelf()
             return START_NOT_STICKY
         }
+        stoppedByUser = false
         startForeground(NOTIFICATION_ID, buildNotification("Ожидаю фразу «Квантум»"))
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             updateNotification("На устройстве нет службы распознавания речи")
@@ -46,13 +70,13 @@ class QuantumListeningService : Service() {
     }
 
     private fun startListening() {
-        if (restarting || recognizer == null) return
+        if (restarting || speaking || stoppedByUser || recognizer == null) return
         restarting = true
         handler.postDelayed({
             restarting = false
             try {
                 recognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { updateNotification("Слушаю. Скажи «Квантум»") }
+                    override fun onReadyForSpeech(params: Bundle?) { updateNotification(if (armedUntil > System.currentTimeMillis()) "Жду команду…" else "Скажи «Квантум»") }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
@@ -106,12 +130,17 @@ class QuantumListeningService : Service() {
 
     private fun executeCommand(command: String) {
         try {
-            when {
-                command.contains("ютуб") || command.contains("youtube") -> launch("com.google.android.youtube", "https://www.youtube.com")
-                command.contains("карт") || command.contains("маршрут") -> launch("com.google.android.apps.maps", "https://www.google.com/maps")
-                command.contains("браузер") || command.contains("интернет") -> launch("com.android.chrome", "https://www.google.com")
-                command.contains("камер") -> startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                command.contains("настройк") -> startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            val answer = when {
+                command in listOf("привет", "здравствуй", "доброе утро", "добрый день", "добрый вечер") -> "Привет. Я QUANTUM. Чем помочь?"
+                command.contains("помощь") || command == "что ты умеешь" -> "Я умею открывать приложения, искать информацию, сообщать время и дату, открывать набор номера и сообщения."
+                command.contains("который час") || command == "время" -> "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
+                command.contains("какое сегодня число") || command == "дата" -> "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("ютуб") || command.contains("youtube") -> launch("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
+                command.contains("карт") || command.contains("маршрут") -> launch("com.google.android.apps.maps", "https://www.google.com/maps", "Открываю карты.")
+                command.contains("браузер") || command.contains("интернет") -> launch("com.android.chrome", "https://www.google.com", "Открываю браузер.")
+                command.contains("камер") -> { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю камеру." }
+                command.contains("настройк") -> { startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю настройки." }
+                command.contains("музык") || command.contains("плеер") -> { startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "Открываю музыкальное приложение." }
                 command.startsWith("найди ") || command.startsWith("поиск ") || command.startsWith("ищи ") -> {
                     val query = command.substringAfter(' ').trim()
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -131,7 +160,17 @@ class QuantumListeningService : Service() {
         val app = packageManager.getLaunchIntentForPackage(packageName)
         val intent = (app ?: Intent(Intent.ACTION_VIEW, Uri.parse(url))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
-        updateNotification("Выполняю команду")
+        return message
+    }
+
+    private fun openSearch(query: String) {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun respond(message: String) {
+        updateNotification(message)
+        if (tts != null) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "quantum_reply")
+        else scheduleRestart()
     }
 
     private fun createChannel() {
@@ -162,6 +201,9 @@ class QuantumListeningService : Service() {
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
         super.onDestroy()
     }
 
