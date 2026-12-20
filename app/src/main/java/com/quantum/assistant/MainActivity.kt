@@ -41,9 +41,34 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var onRecognized: ((String) -> Unit)? = null
+    private var requestBackgroundAfterPermission = false
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startRecognition() else onRecognized?.invoke("Для голосового ввода нужно разрешение на микрофон.")
+        if (granted && requestBackgroundAfterPermission) {
+            requestBackgroundAfterPermission = false
+            startBackgroundService()
+        } else if (granted) startRecognition()
+        else onRecognized?.invoke("Для голосового ввода нужно разрешение на микрофон.")
+    }
+
+    private fun enableBackgroundListening() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestBackgroundAfterPermission = true
+            permission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        startBackgroundService()
+    }
+
+    private fun startBackgroundService() {
+        try {
+            val serviceIntent = Intent(this, QuantumListeningService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ContextCompat.startForegroundService(this, serviceIntent)
+            else startService(serviceIntent)
+            speak("Фоновое прослушивание включено. Скажи: Квантум.")
+        } catch (_: Exception) {
+            speak("Не удалось запустить фоновое прослушивание. Проверь разрешение микрофона.")
+        }
     }
 
     private val assistantRoleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -72,7 +97,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         }
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole) }
+        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening) }
         if (intent?.action == Intent.ACTION_ASSIST) {
             window.decorView.post { listen { phrase -> speak(handleCommand(phrase)) } }
         }
@@ -229,7 +254,8 @@ private fun QuantumScreen(
     listen: ((String) -> Unit) -> Unit,
     speak: (String) -> Unit,
     execute: (String) -> String,
-    requestAssistant: () -> Unit
+    requestAssistant: () -> Unit,
+    enableBackgroundListening: () -> Unit
 ) {
     var heard by remember { mutableStateOf("Нажми микрофон или введи команду.") }
     var response by remember { mutableStateOf("Я готов. Слушаю тебя.") }
@@ -256,7 +282,7 @@ private fun QuantumScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text("QUANTUM", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = QuantumBlue, letterSpacing = 4.sp)
-                Text("PERSONAL AI ASSISTANT  ·  v2.0", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Text("PERSONAL AI ASSISTANT  ·  v2.2", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(28.dp))
                 Box(
                     Modifier.size(178.dp).background(Color(0xFF102B40), CircleShape),
@@ -321,7 +347,11 @@ private fun QuantumScreen(
                     Text("СДЕЛАТЬ QUANTUM ПОМОЩНИКОМ ПО УМОЛЧАНИЮ", fontSize = 11.sp, color = QuantumBlue)
                 }
                 Spacer(Modifier.height(10.dp))
-                Text("После назначения QUANTUM можно вызывать системной кнопкой помощника. Постоянное распознавание фразы «Квантум» требует отдельной реализации и поддержки Android.", color = Color(0xFF71879B), fontSize = 11.sp)
+                Button(onClick = enableBackgroundListening, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF164A3B))) {
+                    Text("ВКЛЮЧИТЬ ФОНОВОЕ ПРОСЛУШИВАНИЕ", fontSize = 11.sp, color = Color.White)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("QUANTUM будет слушать ключевую фразу с постоянным системным уведомлением. Остановить можно через уведомление. Android может ограничивать запуск приложений из фона.", color = Color(0xFF71879B), fontSize = 11.sp)
                 Spacer(Modifier.height(22.dp))
                 Text("Звонки и SMS требуют подтверждения на телефоне.", color = Color(0xFF71879B), fontSize = 11.sp)
             }
