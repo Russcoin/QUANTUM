@@ -123,45 +123,35 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         getSharedPreferences("quantum", MODE_PRIVATE).edit().putString("openai_api_key", key.trim()).apply()
     }
 
-    private fun handleCommand(raw: String): String {
+    private fun handleCommand(raw: String, callback: (String) -> Unit) {
         val command = raw.lowercase(Locale("ru", "RU")).trim()
-        return try {
+        try {
             when {
                 command.contains("youtube") || command.contains("ютуб") -> {
-                    openUrl("https://www.youtube.com"); "Открываю YouTube."
-                }
-                command.contains("погода") -> {
-                    openUrl("https://www.google.com/search?q=" + Uri.encode("погода завтра")); "Ищу прогноз погоды."
+                    openUrl("https://www.youtube.com"); callback("Открываю YouTube.")
                 }
                 command.contains("настройки") -> {
-                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)); "Открываю настройки."
-                }
-                command.startsWith("найди ") || command.startsWith("найти ") || command.startsWith("поиск ") -> {
-                    val q = command.removePrefix("найди ").removePrefix("найти ").removePrefix("поиск ")
-                    openUrl("https://www.google.com/search?q=" + Uri.encode(q)); "Ищу: $q"
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)); callback("Открываю настройки.")
                 }
                 command.startsWith("позвони ") || command.startsWith("набери ") -> {
                     val number = command.substringAfter(" ").filter { it.isDigit() || it == '+' }
-                    if (number.isBlank()) "Назови номер телефона." else {
+                    if (number.isBlank()) callback("Назови номер телефона.") else {
                         startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
-                        "Открываю набор номера. Подтверди звонок на телефоне."
+                        callback("Открываю набор номера. Подтверди звонок на телефоне.")
                     }
                 }
                 command.startsWith("сообщение ") || command.startsWith("смс ") -> {
                     val parts = command.split(" ", limit = 3)
-                    if (parts.size < 3) "Скажи: сообщение, номер, текст." else {
+                    if (parts.size < 3) callback("Скажи: сообщение, номер, текст.") else {
                         val number = parts[1].filter { it.isDigit() || it == '+' }
                         startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", parts[2]))
-                        "Открываю сообщения. Проверь текст и отправь вручную."
+                        callback("Открываю сообщения. Проверь текст и отправь вручную.")
                     }
                 }
-                else -> {
-                    openUrl("https://www.google.com/search?q=" + Uri.encode(raw))
-                    "Пока не умею выполнять эту команду напрямую. Ищу информацию в интернете."
-                }
+                else -> QuantumAI.ask(this, raw, callback)
             }
         } catch (_: Exception) {
-            "Не удалось выполнить команду. Проверь доступность нужного приложения."
+            callback("Не удалось выполнить действие. Проверь доступность нужного приложения.")
         }
     }
 
@@ -180,7 +170,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 private fun QuantumScreen(
     listen: ((String) -> Unit) -> Unit,
     speak: (String) -> Unit,
-    execute: (String) -> String,
+    execute: (String, (String) -> Unit) -> Unit,
     startAlwaysOn: () -> Unit,
     stopAlwaysOn: () -> Unit,
     initialApiKey: String,
@@ -237,8 +227,16 @@ private fun QuantumScreen(
                         listen { phrase ->
                             heard = phrase
                             listening = false
-                            response = if (phrase.startsWith("Не ") || phrase.startsWith("Нужно ")) phrase else execute(phrase)
-                            speak(response)
+                            if (phrase.startsWith("Не ") || phrase.startsWith("Нужно ")) {
+                                response = phrase
+                                speak(response)
+                            } else {
+                                response = "Обрабатываю запрос…"
+                                execute(phrase) { answer ->
+                                    response = answer
+                                    speak(answer)
+                                }
+                            }
                         }
                     },
                     enabled = !listening,
