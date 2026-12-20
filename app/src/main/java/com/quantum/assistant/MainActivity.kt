@@ -32,6 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.Date
 import java.util.Locale
 
@@ -43,6 +49,62 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var onRecognized: ((String) -> Unit)? = null
     private var requestBackgroundAfterPermission = false
+    private val aiPrefs by lazy { getSharedPreferences("quantum_ai", MODE_PRIVATE) }
+    private val aiHistory = mutableListOf<Pair<String, String>>()
+
+    private fun saveAISettings(endpoint: String, accessKey: String) {
+        aiPrefs.edit()
+            .putString("endpoint", endpoint.trim().trimEnd('/'))
+            .putString("access_key", accessKey.trim())
+            .apply()
+    }
+
+    private fun askAI(question: String, callback: (String) -> Unit) {
+        val endpoint = aiPrefs.getString("endpoint", "").orEmpty().trim().trimEnd('/')
+        val accessKey = aiPrefs.getString("access_key", "").orEmpty().trim()
+        if (endpoint.isBlank() || accessKey.isBlank()) {
+            callback("ИИ ещё не подключён. Сначала укажи адрес сервера и ключ доступа в разделе «Подключение ИИ».")
+            return
+        }
+        val messages = JSONArray()
+        synchronized(aiHistory) {
+            aiHistory.takeLast(12).forEach { item ->
+                messages.put(JSONObject().put("role", item.first).put("content", item.second))
+            }
+        }
+        messages.put(JSONObject().put("role", "user").put("content", question))
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("$endpoint/chat").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15000
+                    readTimeout = 45000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    setRequestProperty("Authorization", "Bearer $accessKey")
+                }
+                connection.outputStream.use { it.write(JSONObject().put("messages", messages).toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use(BufferedReader::readText).orEmpty()
+                val payload = if (raw.isNotBlank()) JSONObject(raw) else JSONObject()
+                val reply = if (code in 200..299) payload.optString("reply", "") else payload.optString("error", "Сервер ИИ вернул ошибку $code.")
+                if (code in 200..299 && reply.isNotBlank()) {
+                    synchronized(aiHistory) {
+                        aiHistory.add("user" to question)
+                        aiHistory.add("assistant" to reply)
+                        while (aiHistory.size > 24) aiHistory.removeAt(0)
+                    }
+                }
+                runOnUiThread { callback(reply.ifBlank { "Пустой ответ от ИИ. Попробуй ещё раз." }) }
+            } catch (_: Exception) {
+                runOnUiThread { callback("Не удалось связаться с сервером QUANTUM AI. Проверь интернет, адрес Worker и ключ доступа.") }
+            } finally {
+                connection?.disconnect()
+            }
+        }.start()
+    }
 
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && requestBackgroundAfterPermission) {
@@ -98,7 +160,14 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         }
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening) }
+        setContent {
+            QuantumScreen(
+                ::listen, ::speak, ::handleCommand, ::requestAssistantRole,
+                ::enableBackgroundListening, ::askAI, ::saveAISettings,
+                aiPrefs.getString("endpoint", "").orEmpty(),
+                aiPrefs.getString("access_key", "").orEmpty()
+            )
+        }
         if (intent?.action == Intent.ACTION_ASSIST) {
             window.decorView.post { listen { phrase -> speak(handleCommand(phrase)) } }
         }
@@ -229,7 +298,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
                 else -> {
                     openUrl("https://www.google.com/search?q=" + Uri.encode(raw))
-                    "Пока не могу выполнить это действие напрямую. Ищу информацию в интернете."
+                    "__ASK_AI__"
                 }
             }
         } catch (_: Exception) {
@@ -266,19 +335,37 @@ private fun QuantumScreen(
     speak: (String) -> Unit,
     execute: (String) -> String,
     requestAssistant: () -> Unit,
-    enableBackgroundListening: () -> Unit
+    enableBackgroundListening: () -> Unit,
+    askAI: (String, (String) -> Unit) -> Unit,
+    saveAISettings: (String, String) -> Unit,
+    initialEndpoint: String,
+    initialAccessKey: String
 ) {
     var heard by remember { mutableStateOf("Нажми микрофон или введи команду.") }
     var response by remember { mutableStateOf("Я готов. Слушаю тебя.") }
     var listening by remember { mutableStateOf(false) }
     var typedCommand by remember { mutableStateOf("") }
+    var aiEndpoint by remember { mutableStateOf(initialEndpoint) }
+    var aiAccessKey by remember { mutableStateOf(initialAccessKey) }
+    var aiBusy by remember { mutableStateOf(false) }
 
     fun runCommand(command: String) {
         if (command.isBlank()) return
         heard = command
-        response = execute(command)
-        speak(response)
         typedCommand = ""
+        val localResponse = execute(command)
+        if (localResponse == "__ASK_AI__") {
+            response = "Думаю…"
+            aiBusy = true
+            askAI(command) { answer ->
+                response = answer
+                aiBusy = false
+                speak(answer)
+            }
+        } else {
+            response = localResponse
+            speak(response)
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -327,9 +414,20 @@ private fun QuantumScreen(
                                 if (phrase.startsWith("Не удалось") || phrase.startsWith("Для голосового") || phrase.startsWith("На устройстве")) {
                                     response = phrase
                                 } else {
-                                    response = execute(phrase)
+                                    val localResponse = execute(phrase)
+                                    if (localResponse == "__ASK_AI__") {
+                                        response = "Думаю…"
+                                        aiBusy = true
+                                        askAI(phrase) { answer ->
+                                            response = answer
+                                            aiBusy = false
+                                            speak(answer)
+                                        }
+                                    } else {
+                                        response = localResponse
+                                        speak(response)
+                                    }
                                 }
-                                speak(response)
                             }
                         },
                         enabled = !listening,
@@ -377,6 +475,45 @@ private fun QuantumScreen(
                     QuickCommand("Камера", Modifier.weight(1f)) { runCommand("Открой камеру") }
                     QuickCommand("Настройки", Modifier.weight(1f)) { runCommand("Открой настройки") }
                     QuickCommand("Помощь", Modifier.weight(1f)) { runCommand("Помощь") }
+                }
+                Spacer(Modifier.height(18.dp))
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("ПОДКЛЮЧЕНИЕ ИИ", color = QuantumBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = aiEndpoint,
+                            onValueChange = { aiEndpoint = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Адрес Cloudflare Worker") },
+                            placeholder = { Text("https://quantum-ai....workers.dev") }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = aiAccessKey,
+                            onValueChange = { aiAccessKey = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Ключ доступа") },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { saveAISettings(aiEndpoint, aiAccessKey); response = "Настройки ИИ сохранены."; speak(response) },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = aiEndpoint.startsWith("https://") && aiAccessKey.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("СОХРАНИТЬ ПОДКЛЮЧЕНИЕ") }
+                        Text(
+                            if (aiBusy) "ИИ обрабатывает запрос…" else "Используется бесплатная модель. При исчерпании суточного лимита ответы возобновятся после сброса квоты.",
+                            color = Color(0xFF71879B), fontSize = 10.sp
+                        )
+                    }
                 }
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = requestAssistant, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1C3B52))) {
