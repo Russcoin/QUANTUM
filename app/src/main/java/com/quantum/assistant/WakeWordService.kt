@@ -72,7 +72,7 @@ class WakeWordService : Service(), TextToSpeech.OnInitListener {
             if (waitingForCommand) {
                 waitingForCommand = false
                 if (phrase.isNotBlank()) {
-                    QuantumAI.ask(this@WakeWordService, phrase) { answer ->
+                    CommandRouter.execute(this@WakeWordService, phrase) { answer ->
                         speak(answer)
                         scheduleRestart(900)
                     }

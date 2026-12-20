@@ -124,35 +124,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleCommand(raw: String, callback: (String) -> Unit) {
-        val command = raw.lowercase(Locale("ru", "RU")).trim()
-        try {
-            when {
-                command.contains("youtube") || command.contains("ютуб") -> {
-                    openUrl("https://www.youtube.com"); callback("Открываю YouTube.")
-                }
-                command.contains("настройки") -> {
-                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)); callback("Открываю настройки.")
-                }
-                command.startsWith("позвони ") || command.startsWith("набери ") -> {
-                    val number = command.substringAfter(" ").filter { it.isDigit() || it == '+' }
-                    if (number.isBlank()) callback("Назови номер телефона.") else {
-                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number")))
-                        callback("Открываю набор номера. Подтверди звонок на телефоне.")
-                    }
-                }
-                command.startsWith("сообщение ") || command.startsWith("смс ") -> {
-                    val parts = command.split(" ", limit = 3)
-                    if (parts.size < 3) callback("Скажи: сообщение, номер, текст.") else {
-                        val number = parts[1].filter { it.isDigit() || it == '+' }
-                        startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$number")).putExtra("sms_body", parts[2]))
-                        callback("Открываю сообщения. Проверь текст и отправь вручную.")
-                    }
-                }
-                else -> QuantumAI.ask(this, raw, callback)
-            }
-        } catch (_: Exception) {
-            callback("Не удалось выполнить действие. Проверь доступность нужного приложения.")
-        }
+        CommandRouter.execute(this, raw, callback)
     }
 
     private fun openUrl(url: String) {
@@ -190,7 +162,7 @@ private fun QuantumScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Text("QUANTUM", style = MaterialTheme.typography.displayMedium, color = MaterialTheme.colorScheme.primary)
-                Text("AI-помощник · 2.0", style = MaterialTheme.typography.bodyMedium)
+                Text("AI-помощник · 3.0", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(24.dp))
                 Button(onClick = {
                     if (alwaysOn) {
