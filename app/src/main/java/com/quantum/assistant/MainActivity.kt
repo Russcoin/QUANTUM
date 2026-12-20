@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 connection.outputStream.use { it.write(JSONObject().put("messages", messages).toString().toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use(BufferedReader::readText).orEmpty()
+                val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                 val payload = if (raw.isNotBlank()) JSONObject(raw) else JSONObject()
                 val reply = if (code in 200..299) payload.optString("reply", "") else payload.optString("error", "Сервер ИИ вернул ошибку $code.")
                 if (code in 200..299 && reply.isNotBlank()) {
