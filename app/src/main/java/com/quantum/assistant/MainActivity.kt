@@ -97,7 +97,7 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         }
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening) }
+        setContent { QuantumHomeScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening) }
         if (intent?.action == Intent.ACTION_ASSIST) {
             window.decorView.post { listen { phrase -> speak(handleCommand(phrase)) } }
         }
