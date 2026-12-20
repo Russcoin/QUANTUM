@@ -347,6 +347,10 @@ private fun QuantumScreen(
                     Text("СДЕЛАТЬ QUANTUM ПОМОЩНИКОМ ПО УМОЛЧАНИЮ", fontSize = 11.sp, color = QuantumBlue)
                 }
                 Spacer(Modifier.height(10.dp))
+                Button(onClick = { startActivity(Intent(this, GestureControlActivity::class.java)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263C70))) {
+                    Text("УПРАВЛЕНИЕ ЖЕСТАМИ", fontSize = 12.sp, color = Color.White)
+                }
+                Spacer(Modifier.height(10.dp))
                 Button(onClick = enableBackgroundListening, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF164A3B))) {
                     Text("ВКЛЮЧИТЬ ФОНОВОЕ ПРОСЛУШИВАНИЕ", fontSize = 11.sp, color = Color.White)
                 }
