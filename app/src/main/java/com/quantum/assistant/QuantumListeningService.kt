@@ -83,11 +83,10 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
                     override fun onEndOfSpeech() {}
                     override fun onPartialResults(partialResults: Bundle?) {}
                     override fun onEvent(eventType: Int, params: Bundle?) {}
-                    override fun onError(error: Int) { scheduleRestart() }
+                    override fun onError(error: Int) { stopSelf() }
                     override fun onResults(results: Bundle?) {
                         val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                         handleSpeech(spoken)
-                        scheduleRestart()
                     }
                 })
                 val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -97,16 +96,8 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 }
                 recognizer?.startListening(request)
-            } catch (_: Exception) {
-                scheduleRestart()
-            }
+            } catch (_: Exception) { stopSelf() }
         }, 450)
-    }
-
-    private fun scheduleRestart() {
-        handler.removeCallbacksAndMessages(null)
-        restarting = false
-        handler.postDelayed({ startListening() }, 900)
     }
 
     private fun handleSpeech(raw: String) {
@@ -139,6 +130,11 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
                     "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
                 command.contains("какое сегодня число") || command == "дата" ->
                     "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("закрой ютуб") || command.contains("закрыть ютуб") ||
+                    command.contains("выйди из ютуб") || command.contains("сверни ютуб") ||
+                    command.contains("закрой youtube") || command.contains("сверни youtube") ||
+                    command.contains("закрой приложение") || command.contains("на главный экран") ->
+                    goHome("Сворачиваю приложение. Возвращаюсь на главный экран.")
                 command.contains("ютуб") || command.contains("youtube") ->
                     launch("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
                 command.contains("карт") || command.contains("маршрут") ->
@@ -228,6 +224,12 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
         return message
     }
 
+    private fun goHome(message: String): String {
+        startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return message
+    }
+
     private fun openSearch(query: String) {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query)))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -236,7 +238,7 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
     private fun respond(message: String) {
         updateNotification(message)
         if (tts != null) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "quantum_reply")
-        else scheduleRestart()
+        else stopSelf()
     }
 
     private fun createChannel() {
