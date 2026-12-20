@@ -1,10 +1,12 @@
 package com.quantum.assistant
 
 import android.Manifest
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.provider.MediaStore
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -44,13 +46,36 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (granted) startRecognition() else onRecognized?.invoke("Для голосового ввода нужно разрешение на микрофон.")
     }
 
+    private val assistantRoleRequest = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) speak("QUANTUM назначен помощником по умолчанию.")
+        else speak("Назначение помощником не завершено.")
+    }
+
+    private fun requestAssistantRole() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            speak("На этой версии Android назначение помощника через системную роль недоступно.")
+            return
+        }
+        val roleManager = getSystemService(RoleManager::class.java)
+        if (!roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+            speak("Система не предоставляет роль цифрового помощника для этого устройства.")
+        } else if (roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
+            speak("QUANTUM уже выбран помощником по умолчанию.")
+        } else {
+            assistantRoleRequest.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT))
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         }
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand) }
+        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole) }
+        if (intent?.action == Intent.ACTION_ASSIST) {
+            window.decorView.post { listen { phrase -> speak(handleCommand(phrase)) } }
+        }
     }
 
     override fun onInit(status: Int) {
@@ -203,7 +228,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 private fun QuantumScreen(
     listen: ((String) -> Unit) -> Unit,
     speak: (String) -> Unit,
-    execute: (String) -> String
+    execute: (String) -> String,
+    requestAssistant: () -> Unit
 ) {
     var heard by remember { mutableStateOf("Нажми микрофон или введи команду.") }
     var response by remember { mutableStateOf("Я готов. Слушаю тебя.") }
@@ -290,8 +316,14 @@ private fun QuantumScreen(
                     QuickCommand("Настройки", Modifier.weight(1f)) { runCommand("Открой настройки") }
                     QuickCommand("Помощь", Modifier.weight(1f)) { runCommand("Помощь") }
                 }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = requestAssistant, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1C3B52))) {
+                    Text("СДЕЛАТЬ QUANTUM ПОМОЩНИКОМ ПО УМОЛЧАНИЮ", fontSize = 11.sp, color = QuantumBlue)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("После назначения QUANTUM можно вызывать системной кнопкой помощника. Постоянное распознавание фразы «Квантум» требует отдельной реализации и поддержки Android.", color = Color(0xFF71879B), fontSize = 11.sp)
                 Spacer(Modifier.height(22.dp))
-                Text("Микрофон активируется только после нажатия. Звонки и SMS требуют подтверждения на телефоне.", color = Color(0xFF71879B), fontSize = 11.sp)
+                Text("Звонки и SMS требуют подтверждения на телефоне.", color = Color(0xFF71879B), fontSize = 11.sp)
             }
         }
     }
