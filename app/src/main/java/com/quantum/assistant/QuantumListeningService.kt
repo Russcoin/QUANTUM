@@ -58,9 +58,9 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
             return START_NOT_STICKY
         }
         stoppedByUser = false
-        startForeground(NOTIFICATION_ID, buildNotification("Ожидаю фразу «Квантум»"))
+        startForeground(NOTIFICATION_ID, buildNotification())
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            updateNotification("На устройстве нет службы распознавания речи")
+            updateNotification()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -76,7 +76,7 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
             restarting = false
             try {
                 recognizer?.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { updateNotification(if (armedUntil > System.currentTimeMillis()) "Жду команду…" else "Скажи «Квантум»") }
+                    override fun onReadyForSpeech(params: Bundle?) { updateNotification() }
                     override fun onBeginningOfSpeech() {}
                     override fun onRmsChanged(rmsdB: Float) {}
                     override fun onBufferReceived(buffer: ByteArray?) {}
@@ -118,7 +118,7 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
             val command = phrase.removePrefix(wake).trim().trim(',', '.', ' ')
             if (command.isBlank()) {
                 armedUntil = System.currentTimeMillis() + 15_000
-                updateNotification("Я слушаю. Назови команду в течение 15 секунд")
+                updateNotification()
             } else {
                 executeCommand(command)
             }
@@ -139,6 +139,10 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
                     "Сейчас " + SimpleDateFormat("HH:mm", Locale("ru", "RU")).format(Date())
                 command.contains("какое сегодня число") || command == "дата" ->
                     "Сегодня " + SimpleDateFormat("d MMMM yyyy года", Locale("ru", "RU")).format(Date())
+                command.contains("прокрути дальше") || command.contains("листай дальше") || command.contains("следующая лента") ->
+                    if (QuantumAccessibilityService.scrollForward()) "Прокручиваю дальше." else "Разреши QUANTUM управление экраном в настройках специальных возможностей."
+                command.contains("прокрути назад") || command.contains("листай назад") ->
+                    if (QuantumAccessibilityService.scrollBackward()) "Прокручиваю назад." else "Разреши QUANTUM управление экраном в настройках специальных возможностей."
                 command.contains("ютуб") || command.contains("youtube") ->
                     launch("com.google.android.youtube", "https://www.youtube.com", "Открываю YouTube.")
                 command.contains("карт") || command.contains("маршрут") ->
@@ -234,7 +238,7 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun respond(message: String) {
-        updateNotification(message)
+        updateNotification()
         if (tts != null) tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "quantum_reply")
         else scheduleRestart()
     }
@@ -246,21 +250,21 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun buildNotification(message: String): Notification {
+    private fun buildNotification(): Notification {
         val stop = PendingIntent.getService(this, 2, Intent(this, QuantumListeningService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("QUANTUM активен")
-            .setContentText(message)
+            .setContentText("Голосовой режим активен")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Остановить", stop)
             .build()
     }
 
-    private fun updateNotification(message: String) {
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(message))
+    private fun updateNotification() {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
     }
 
     override fun onDestroy() {
