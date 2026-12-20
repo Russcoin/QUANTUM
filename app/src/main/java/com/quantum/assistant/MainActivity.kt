@@ -91,15 +91,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun openGestureControl() { startActivity(Intent(this, GestureControlActivity::class.java)) }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this, this)
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         }
-        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening, ::openGestureControl) }
+        setContent { QuantumScreen(::listen, ::speak, ::handleCommand, ::requestAssistantRole, ::enableBackgroundListening) }
         if (intent?.action == Intent.ACTION_ASSIST) {
             window.decorView.post { listen { phrase -> speak(handleCommand(phrase)) } }
         }
@@ -257,8 +255,7 @@ private fun QuantumScreen(
     speak: (String) -> Unit,
     execute: (String) -> String,
     requestAssistant: () -> Unit,
-    enableBackgroundListening: () -> Unit,
-    openGestureControl: () -> Unit
+    enableBackgroundListening: () -> Unit
 ) {
     var heard by remember { mutableStateOf("Нажми микрофон или введи команду.") }
     var response by remember { mutableStateOf("Я готов. Слушаю тебя.") }
@@ -348,10 +345,6 @@ private fun QuantumScreen(
                 Spacer(Modifier.height(16.dp))
                 Button(onClick = requestAssistant, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1C3B52))) {
                     Text("СДЕЛАТЬ QUANTUM ПОМОЩНИКОМ ПО УМОЛЧАНИЮ", fontSize = 11.sp, color = QuantumBlue)
-                }
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = openGestureControl, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263C70))) {
-                    Text("УПРАВЛЕНИЕ ЖЕСТАМИ", fontSize = 12.sp, color = Color.White)
                 }
                 Spacer(Modifier.height(10.dp))
                 Button(onClick = enableBackgroundListening, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF164A3B))) {
