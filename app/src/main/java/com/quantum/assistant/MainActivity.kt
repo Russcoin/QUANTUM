@@ -26,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -277,15 +278,34 @@ private fun QuantumScreen(
         surface = Panel
     )) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color(0xFF07111F), Color(0xFF0B1D31), Color(0xFF081321)))
+                )
+            ) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("QUANTUM", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = QuantumBlue, letterSpacing = 4.sp)
-                Text("PERSONAL AI ASSISTANT  ·  v2.3.1", color = Color(0xFF9CB8D0), fontSize = 11.sp, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(28.dp))
                 Box(
-                    Modifier.size(178.dp).background(Color(0xFF102B40), CircleShape),
+                    Modifier.fillMaxWidth().background(
+                        Brush.horizontalGradient(listOf(Color(0xFF10243A), Color(0xFF132F49), Color(0xFF10243A))),
+                        RoundedCornerShape(22.dp)
+                    ).padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Q", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color(0xFFB8F4FF))
+                        Text("QUANTUM", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, color = QuantumBlue, letterSpacing = 5.sp)
+                        Text("PERSONAL AI  ·  v2.3.1", color = Color(0xFF9CB8D0), fontSize = 10.sp, letterSpacing = 2.sp)
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+                Box(
+                    Modifier.size(190.dp).background(
+                        Brush.radialGradient(listOf(Color(0xFF1C5574), Color(0xFF102B40), Color(0xFF0B1A2A))),
+                        CircleShape
+                    ),
                     contentAlignment = Alignment.Center
                 ) {
                     Button(
@@ -313,6 +333,12 @@ private fun QuantumScreen(
                 Spacer(Modifier.height(12.dp))
                 Text(if (listening) "ГОВОРИ СЕЙЧАС" else "НАЖМИ, ЧТОБЫ ГОВОРИТЬ", color = QuantumBlue, fontSize = 11.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(24.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(7.dp).background(if (listening) Color(0xFF54E6A5) else Color(0xFF5D7892), CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (listening) "ГОЛОСОВОЙ КАНАЛ АКТИВЕН" else "СИСТЕМА ГОТОВА", color = if (listening) Color(0xFF75E8B5) else Color(0xFF8FAAC1), fontSize = 10.sp, letterSpacing = 1.4.sp)
+                }
+                Spacer(Modifier.height(16.dp))
                 InfoPanel("ТВОЯ КОМАНДА", heard)
                 Spacer(Modifier.height(10.dp))
                 InfoPanel("ОТВЕТ QUANTUM", response)
@@ -354,6 +380,7 @@ private fun QuantumScreen(
                 Text("QUANTUM будет слушать ключевую фразу с постоянным системным уведомлением. Остановить можно через уведомление. Android может ограничивать запуск приложений из фона.", color = Color(0xFF71879B), fontSize = 11.sp)
                 Spacer(Modifier.height(22.dp))
                 Text("Звонки и SMS требуют подтверждения на телефоне.", color = Color(0xFF71879B), fontSize = 11.sp)
+            }
             }
         }
     }
