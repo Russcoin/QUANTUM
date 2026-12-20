@@ -189,6 +189,27 @@ class QuantumListeningService : Service(), TextToSpeech.OnInitListener {
                         }
                     }
                 }
+                command.startsWith("позвони ") || command.startsWith("набери ") || command.startsWith("номер ") -> {
+                    val number = command.substringAfter(' ').filter { it.isDigit() || it == '+' }
+                    if (number.isBlank()) "Назови номер телефона."
+                    else {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        "Открываю набор номера. Проверь номер и подтверди звонок."
+                    }
+                }
+                command.startsWith("сообщение ") || command.startsWith("смс ") -> {
+                    val parts = command.split(" ", limit = 3)
+                    if (parts.size < 3) "Скажи: сообщение, номер, текст."
+                    else {
+                        val number = parts[1].filter { it.isDigit() || it == '+' }
+                        if (number.isBlank()) "Не распознал номер."
+                        else {
+                            startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))
+                                .putExtra("sms_body", parts[2]).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            "Открываю сообщение. Проверь текст и отправь вручную."
+                        }
+                    }
+                }
                 else -> {
                     openSearch(command)
                     "Не знаю эту команду напрямую. Ищу информацию в интернете."
