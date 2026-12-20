@@ -1,0 +1,3 @@
+<resources>
+    <string name="quantum_accessibility_description">Разрешает QUANTUM прокручивать содержимое открытого приложения по вашей голосовой команде. Содержимое экрана не передаётся.</string>
+</resources>
